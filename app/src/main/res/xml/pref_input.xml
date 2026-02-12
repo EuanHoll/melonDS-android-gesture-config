@@ -58,4 +58,18 @@
             app:iconSpaceReserved="false"
             android:defaultValue="50"
             android:max="100" />
+
+    <SwitchPreference
+            android:key="input_disable_edge_back_gesture_top"
+            android:title="@string/disable_edge_back_gesture_top"
+            android:summary="@string/disable_edge_back_gesture_top_summary"
+            app:iconSpaceReserved="false"
+            android:defaultValue="false" />
+
+    <SwitchPreference
+            android:key="input_disable_edge_back_gesture_bottom"
+            android:title="@string/disable_edge_back_gesture_bottom"
+            android:summary="@string/disable_edge_back_gesture_bottom_summary"
+            app:iconSpaceReserved="false"
+            android:defaultValue="false" />
 </PreferenceScreen>

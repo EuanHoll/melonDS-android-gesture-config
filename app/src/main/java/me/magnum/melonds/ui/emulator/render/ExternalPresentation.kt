@@ -3,6 +3,8 @@ package me.magnum.melonds.ui.emulator.render
 import android.app.Presentation
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Rect as AndroidRect
+import android.os.Build
 import android.view.Display
 import android.view.View
 import android.view.WindowManager
@@ -36,6 +38,8 @@ class ExternalPresentation(
     private val surfaceView: EmulatorSurfaceView
     private var currentBackground: RuntimeBackground? = null
     private var currentRendererConfiguration: RuntimeRendererConfiguration? = null
+    private var gestureExclusionTopEnabled = false
+    private var gestureExclusionBottomEnabled = false
 
     init {
         window?.setFlags(
@@ -45,6 +49,7 @@ class ExternalPresentation(
 
         val layoutChangeListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             updateRendererScreenAreas()
+            applyEdgeGestureExclusionRects()
         }
 
         container.addOnLayoutChangeListener(layoutChangeListener)
@@ -134,5 +139,57 @@ class ExternalPresentation(
     fun updateBackground(background: RuntimeBackground) {
         currentBackground = background
         emulatorRenderer.setBackground(background)
+    }
+
+    fun setupEdgeGestureExclusion(topEnabled: Boolean, bottomEnabled: Boolean) {
+        gestureExclusionTopEnabled = topEnabled
+        gestureExclusionBottomEnabled = bottomEnabled
+        applyEdgeGestureExclusionRects()
+    }
+
+    private fun applyEdgeGestureExclusionRects() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return
+        }
+
+        if (!gestureExclusionTopEnabled && !gestureExclusionBottomEnabled) {
+            container.systemGestureExclusionRects = emptyList()
+            return
+        }
+
+        val exclusionRects = mutableListOf<AndroidRect>()
+        val viewWidth = container.width
+        val edgeWidth = viewWidth / 2
+
+        // Get screen views on the external display
+        val topScreenView = layoutView.getLayoutComponentView(LayoutComponent.TOP_SCREEN)
+        val bottomScreenView = layoutView.getLayoutComponentView(LayoutComponent.BOTTOM_SCREEN)
+
+        // Add padding to ensure corners are fully covered
+        val cornerPadding = 50
+
+        // Add exclusion rects for top screen if enabled and present on this display
+        if (gestureExclusionTopEnabled && topScreenView != null) {
+            val screenLocation = IntArray(2)
+            topScreenView.view.getLocationInWindow(screenLocation)
+            val screenTop = maxOf(0, screenLocation[1] - cornerPadding)
+            val screenBottom = screenLocation[1] + topScreenView.view.height + cornerPadding
+
+            exclusionRects.add(AndroidRect(0, screenTop, edgeWidth, screenBottom))
+            exclusionRects.add(AndroidRect(viewWidth - edgeWidth, screenTop, viewWidth, screenBottom))
+        }
+
+        // Add exclusion rects for bottom screen if enabled and present on this display
+        if (gestureExclusionBottomEnabled && bottomScreenView != null) {
+            val screenLocation = IntArray(2)
+            bottomScreenView.view.getLocationInWindow(screenLocation)
+            val screenTop = maxOf(0, screenLocation[1] - cornerPadding)
+            val screenBottom = screenLocation[1] + bottomScreenView.view.height + cornerPadding
+
+            exclusionRects.add(AndroidRect(0, screenTop, edgeWidth, screenBottom))
+            exclusionRects.add(AndroidRect(viewWidth - edgeWidth, screenTop, viewWidth, screenBottom))
+        }
+
+        container.systemGestureExclusionRects = exclusionRects
     }
 }

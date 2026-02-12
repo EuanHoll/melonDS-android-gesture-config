@@ -1036,6 +1036,14 @@ class EmulatorViewModel @Inject constructor(
         return settingsRepository.getFpsCounterPosition()
     }
 
+    fun isEdgeBackGestureDisabledForTopScreen(): Boolean {
+        return settingsRepository.isEdgeBackGestureDisabledForTopScreen()
+    }
+
+    fun isEdgeBackGestureDisabledForBottomScreen(): Boolean {
+        return settingsRepository.isEdgeBackGestureDisabledForBottomScreen()
+    }
+
     private suspend fun getRomEnabledCheats(romInfo: RomInfo): List<Cheat> {
         if (!settingsRepository.areCheatsEnabled() || !emulatorSession.areCheatsEnabled()) {
             return emptyList()

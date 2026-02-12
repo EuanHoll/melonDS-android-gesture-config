@@ -283,6 +283,10 @@
     <string name="vibration_strength">Vibration strength</string>
     <string name="gba_rumble_intensity">GBA rumble intensity</string>
     <string name="soft_input_opacity">Soft input opacity</string>
+    <string name="disable_edge_back_gesture_top">Disable edge gesture (top screen)</string>
+    <string name="disable_edge_back_gesture_top_summary">Prevents the system back gesture from triggering near the top DS screen edges.</string>
+    <string name="disable_edge_back_gesture_bottom">Disable edge gesture (bottom screen)</string>
+    <string name="disable_edge_back_gesture_bottom_summary">Prevents the system back gesture from triggering near the bottom DS screen edges. Useful for touchscreen-heavy games.</string>
     <string name="retroachievements">RetroAchievements</string> <!-- Keep words together because this is the official name -->
     <string name="retroachievements_summary">Login &amp; manage RetroAchievements integration</string> <!-- Keep words together because this is the official name -->
     <string name="enable_rich_presence">Enable rich presence</string>

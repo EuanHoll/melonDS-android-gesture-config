@@ -80,6 +80,8 @@ interface SettingsRepository {
     fun getTouchHapticFeedbackStrength(): Int
     fun getGbaRumbleIntensity(): Int
     fun getSoftInputOpacity(): Flow<Int>
+    fun isEdgeBackGestureDisabledForTopScreen(): Boolean
+    fun isEdgeBackGestureDisabledForBottomScreen(): Boolean
 
     fun isRetroAchievementsRichPresenceEnabled(): Boolean
     fun isRetroAchievementsHardcoreEnabled(): Boolean

@@ -3,8 +3,10 @@ package me.magnum.melonds.ui.emulator
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Rect as AndroidRect
 import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.view.Choreographer
@@ -254,6 +256,7 @@ class EmulatorActivity : AppCompatActivity(), Choreographer.FrameCallback {
         viewModel.onSettingsChanged()
         setupSustainedPerformanceMode()
         setupFpsCounter()
+        setupEdgeGestureExclusion()
         viewModel.resumeEmulator()
     }
     private val cheatsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -279,6 +282,7 @@ class EmulatorActivity : AppCompatActivity(), Choreographer.FrameCallback {
     }
     private val showAchievementList = mutableStateOf(false)
     private val showDualScreenPresets = mutableStateOf(false)
+    private var gestureExclusionLayoutListener: View.OnLayoutChangeListener? = null
 
     private val activeOverlays = EmulatorOverlayTracker(
         onOverlaysCleared = {
@@ -634,6 +638,7 @@ class EmulatorActivity : AppCompatActivity(), Choreographer.FrameCallback {
                         is EmulatorState.RunningFirmware -> {
                             setupSustainedPerformanceMode()
                             setupFpsCounter()
+                            setupEdgeGestureExclusion()
                             binding.textLoading.isGone = true
                             binding.viewLayoutControls.isVisible = true
                             backPressedCallback.isEnabled = true
@@ -941,6 +946,101 @@ class EmulatorActivity : AppCompatActivity(), Choreographer.FrameCallback {
 
     private fun setupInputHandling(controllerConfiguration: ControllerConfiguration) {
         nativeInputListener = InputProcessor(controllerConfiguration, melonTouchHandler, frontendInputHandler)
+    }
+
+    private fun setupEdgeGestureExclusion() {
+        // Remove any previous listener
+        gestureExclusionLayoutListener?.let { binding.root.removeOnLayoutChangeListener(it) }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            // Gesture exclusion API is only available on Android 10+
+            return
+        }
+
+        val topEnabled = viewModel.isEdgeBackGestureDisabledForTopScreen()
+        val bottomEnabled = viewModel.isEdgeBackGestureDisabledForBottomScreen()
+
+        // Also apply to external presentation if present (for touch-capable external displays)
+        presentation?.setupEdgeGestureExclusion(topEnabled, bottomEnabled)
+
+        if (!topEnabled && !bottomEnabled) {
+            // Clear any previous exclusion rects if both settings are disabled
+            binding.root.systemGestureExclusionRects = emptyList()
+            return
+        }
+
+        // Create a layout listener that applies exclusion rects on every layout pass
+        // CRITICAL: setSystemGestureExclusionRects must be called during layout/draw,
+        // NOT in post{} or arbitrary code paths, or the rects will silently fail to apply
+        gestureExclusionLayoutListener = View.OnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
+            applyEdgeGestureExclusionRects(view, right - left, bottom - top)
+        }
+        binding.root.addOnLayoutChangeListener(gestureExclusionLayoutListener)
+
+        // Apply immediately if the view is already laid out
+        if (binding.root.width > 0 && binding.root.height > 0) {
+            applyEdgeGestureExclusionRects(binding.root, binding.root.width, binding.root.height)
+        }
+    }
+
+    private fun applyEdgeGestureExclusionRects(view: View, viewWidth: Int, viewHeight: Int) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return
+        }
+
+        val topEnabled = viewModel.isEdgeBackGestureDisabledForTopScreen()
+        val bottomEnabled = viewModel.isEdgeBackGestureDisabledForBottomScreen()
+
+        if (!topEnabled && !bottomEnabled) {
+            view.systemGestureExclusionRects = emptyList()
+            return
+        }
+
+        // In sticky immersive mode (BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE) with hidden
+        // system bars, the 200dp gesture exclusion limit does NOT apply.
+        // We can exclude as much of the edges as needed.
+
+        val exclusionRects = mutableListOf<AndroidRect>()
+        val edgeWidth = viewWidth / 2
+        // Add padding to ensure corners are fully covered
+        val cornerPadding = 50
+
+        // Get screen views
+        val topScreenView = binding.viewLayoutControls.getLayoutComponentView(LayoutComponent.TOP_SCREEN)
+        val bottomScreenView = binding.viewLayoutControls.getLayoutComponentView(LayoutComponent.BOTTOM_SCREEN)
+
+        // Add exclusion rects for top screen if enabled
+        if (topEnabled) {
+            if (topScreenView != null) {
+                val screenLocation = IntArray(2)
+                topScreenView.view.getLocationInWindow(screenLocation)
+                val screenTop = maxOf(0, screenLocation[1] - cornerPadding)
+                val screenBottom = screenLocation[1] + topScreenView.view.height + cornerPadding
+
+                exclusionRects.add(AndroidRect(0, screenTop, edgeWidth, screenBottom))
+                exclusionRects.add(AndroidRect(viewWidth - edgeWidth, screenTop, viewWidth, screenBottom))
+            }
+        }
+
+        // Add exclusion rects for bottom screen if enabled
+        if (bottomEnabled) {
+            if (bottomScreenView != null) {
+                val screenLocation = IntArray(2)
+                bottomScreenView.view.getLocationInWindow(screenLocation)
+                val screenTop = maxOf(0, screenLocation[1] - cornerPadding)
+                val screenBottom = screenLocation[1] + bottomScreenView.view.height + cornerPadding
+
+                exclusionRects.add(AndroidRect(0, screenTop, edgeWidth, screenBottom))
+                exclusionRects.add(AndroidRect(viewWidth - edgeWidth, screenTop, viewWidth, screenBottom))
+            }
+        }
+
+        // Note: No fallback - if a screen isn't on the internal display (e.g., it's on an
+        // external display via dual screen preset), the gesture exclusion setting for that
+        // screen simply has no effect. This is intentional since you can't swipe from screen
+        // edges on an external display anyway.
+
+        view.systemGestureExclusionRects = exclusionRects
     }
 
     private fun handleBackPressed() {

@@ -725,6 +725,14 @@ class SharedPreferencesSettingsRepository(
         }
     }
 
+    override fun isEdgeBackGestureDisabledForTopScreen(): Boolean {
+        return preferences.getBoolean("input_disable_edge_back_gesture_top", false)
+    }
+
+    override fun isEdgeBackGestureDisabledForBottomScreen(): Boolean {
+        return preferences.getBoolean("input_disable_edge_back_gesture_bottom", false)
+    }
+
     override fun isRetroAchievementsRichPresenceEnabled(): Boolean {
         return preferences.getBoolean("ra_rich_presence", true)
     }
