@@ -63,6 +63,7 @@ class RomDetailsViewModel @Inject constructor(
                     RomGbaSlotConfigUiModel.Type.None -> RomGbaSlotConfig.None
                     RomGbaSlotConfigUiModel.Type.GbaRom -> RomGbaSlotConfig.GbaRom(null, null)
                     RomGbaSlotConfigUiModel.Type.MemoryExpansion -> RomGbaSlotConfig.MemoryExpansion
+                    RomGbaSlotConfigUiModel.Type.RumblePak -> RomGbaSlotConfig.RumblePak
                 }
                 it.copy(gbaSlotConfig = newGbaSlotConfig)
             }
@@ -76,6 +77,7 @@ class RomDetailsViewModel @Inject constructor(
                     it.copy(gbaSlotConfig = gbaConfig.copy(savePath = event.gbaSavePath))
                 }
             }
+            is RomConfigUpdateEvent.CustomNameUpdate -> currentRomConfig.copy(customName = event.customName)
         }
 
         newRomConfig?.let { newConfig ->

@@ -66,7 +66,7 @@ class AndroidRetroAchievementsRepository(
         raUserAuthStore.clearUserAuth()
     }
 
-    override suspend fun getGameUserAchievements(gameHash: String, forHardcoreMode: Boolean): Result<List<RAUserAchievement>> {
+    override suspend fun getGameUserAchievements(gameHash: String, forHardcoreMode: Boolean): Result<List<RAUserAchievement>?> {
         val gameIdResult = getGameIdFromGameHash(gameHash)
         if (gameIdResult.isFailure) {
             return Result.failure(gameIdResult.exceptionOrNull()!!)
@@ -74,7 +74,7 @@ class AndroidRetroAchievementsRepository(
 
         val gameId = gameIdResult.getOrThrow()
         if (gameId == null) {
-            return Result.success(emptyList())
+            return Result.success(null)
         }
 
         val gameSetMetadata = achievementsDao.getGameSetMetadata(gameId.id)
@@ -274,8 +274,8 @@ class AndroidRetroAchievementsRepository(
         val hashLibraryLastUpdateTimestamp = sharedPreferences.getLong(RA_HASH_LIBRARY_LAST_UPDATED, 0)
         val hashLibraryLastUpdate = Instant.ofEpochMilli(hashLibraryLastUpdateTimestamp)
 
-        // Update the game hash library once a month
-        return Duration.between(hashLibraryLastUpdate, Instant.now()) > Duration.ofDays(30)
+        // Update the game hash library once a day
+        return Duration.between(hashLibraryLastUpdate, Instant.now()) > Duration.ofDays(1)
     }
 
     private fun mustRefreshAchievementSet(gameSetMetadata: RAGameSetMetadata?): Boolean {

@@ -53,12 +53,20 @@
         <item>hq4x</item>
         <item>quilez</item>
         <item>lcd</item>
+        <item>lcd_grid_dslite</item>
+        <item>custom</item>
     </string-array>
 
     <string-array name="dsi_camera_source_values">
         <item>black_screen</item>
         <item>physical_cameras</item>
         <item>static_image</item>
+    </string-array>
+
+    <string-array name="external_display_screen_values">
+        <item>top</item>
+        <item>bottom</item>
+        <item>custom</item>
     </string-array>
 
     <string-array name="audio_interpolation_values">
@@ -84,6 +92,13 @@
         <item>none</item>
         <item>blow</item>
         <item>device</item>
+    </string-array>
+
+    <string-array name="soft_input_behaviour">
+        <item>always_visible</item>
+        <item>hide_system_buttons_when_controller_connected</item>
+        <item>hide_mapped_buttons_when_controller_connected</item>
+        <item>always_invisible</item>
     </string-array>
 
     <string-array name="theme_values">

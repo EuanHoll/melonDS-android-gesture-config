@@ -15,7 +15,7 @@ import me.magnum.melonds.utils.RomProcessor
 
 class NdsRomFileProcessor(private val context: Context, private val uriHandler: UriHandler) : RomFileProcessor {
 
-    override fun getRomFromUri(romUri: Uri, parentUri: Uri): Rom? {
+    override fun getRomFromUri(romUri: Uri, parentUri: Uri?): Rom? {
         return try {
             getRomMetadata(romUri)?.let { metadata ->
                 val romDocument = uriHandler.getUriDocument(romUri)
@@ -26,7 +26,7 @@ class NdsRomFileProcessor(private val context: Context, private val uriHandler: 
                     fileName = romDocument?.name ?: "",
                     uri = romUri,
                     parentTreeUri = parentUri,
-                    config = RomConfig(),
+                    config = if (metadata.isDSiWareTitle) RomConfig.forDsiWareTitle() else RomConfig.default(),
                     lastPlayed = null,
                     isDsiWareTitle = metadata.isDSiWareTitle,
                     retroAchievementsHash = metadata.retroAchievementsHash

@@ -16,8 +16,8 @@ class LayoutSelectorViewModel @Inject constructor(layoutsRepository: LayoutsRepo
         currentSelectedLayout = savedStateHandle.get<String?>(LayoutSelectorActivity.KEY_SELECTED_LAYOUT_ID)?.let { UUID.fromString(it) }
 
         viewModelScope.launch {
-            layoutsRepository.getLayouts().collect {
-                val layoutList = it.toMutableList()
+            layoutsRepository.getLayouts().collect { layouts ->
+                val layoutList = layouts.toMutableList()
                 layoutList.add(0, layoutsRepository.getGlobalLayoutPlaceholder())
                 _layouts.value = layoutList
             }

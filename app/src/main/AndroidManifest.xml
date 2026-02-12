@@ -141,7 +141,7 @@
             android:name=".ui.layouteditor.LayoutEditorActivity"
             android:theme="@style/EmulatorTheme"
             android:label="@string/layout_editor"
-            android:configChanges="orientation|screenSize|screenSize">
+            android:configChanges="keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|uiMode">
         </activity>
         <activity
             android:name=".ui.backgrounds.BackgroundsActivity"
@@ -154,6 +154,10 @@
             android:authorities="${applicationId}.androidx-startup"
             android:exported="false"
             tools:node="merge">
+
+            <meta-data
+                    android:name="me.magnum.melonds.initializer.AppForegroundStateTrackerInitializer"
+                    android:value="androidx.startup" />
 
             <meta-data
                 android:name="me.magnum.melonds.initializer.CoilInitializer"

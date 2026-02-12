@@ -1,6 +1,7 @@
 package me.magnum.melonds.ui.emulator
 
 import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -40,19 +41,32 @@ import me.magnum.melonds.common.romprocessors.RomFileProcessorFactory
 import me.magnum.melonds.common.runtime.ScreenshotFrameBufferProvider
 import me.magnum.melonds.domain.model.Cheat
 import me.magnum.melonds.domain.model.ConsoleType
+import me.magnum.melonds.domain.model.DualScreenPreset
 import me.magnum.melonds.domain.model.FpsCounterPosition
 import me.magnum.melonds.domain.model.RomInfo
 import me.magnum.melonds.domain.model.RuntimeBackground
+import me.magnum.melonds.domain.model.Rect
 import me.magnum.melonds.domain.model.SaveStateSlot
+import me.magnum.melonds.domain.model.SCREEN_HEIGHT
+import me.magnum.melonds.domain.model.SCREEN_WIDTH
+import me.magnum.melonds.domain.model.ScreenAlignment
+import me.magnum.melonds.domain.model.defaultExternalAlignment
+import me.magnum.melonds.domain.model.defaultInternalAlignment
 import me.magnum.melonds.domain.model.emulator.EmulatorSessionUpdateAction
 import me.magnum.melonds.domain.model.emulator.FirmwareLaunchResult
 import me.magnum.melonds.domain.model.emulator.RomLaunchResult
 import me.magnum.melonds.domain.model.layout.BackgroundMode
 import me.magnum.melonds.domain.model.layout.LayoutConfiguration
+import me.magnum.melonds.domain.model.layout.LayoutDisplayPair
+import me.magnum.melonds.domain.model.layout.PositionedLayoutComponent
 import me.magnum.melonds.domain.model.layout.ScreenFold
+import me.magnum.melonds.domain.model.layout.ScreenLayout
+import me.magnum.melonds.domain.model.layout.UILayout
+import me.magnum.melonds.domain.model.layout.UILayoutVariant
 import me.magnum.melonds.domain.model.retroachievements.GameAchievementData
 import me.magnum.melonds.domain.model.retroachievements.RAEvent
 import me.magnum.melonds.domain.model.retroachievements.RASimpleAchievement
+import me.magnum.melonds.domain.model.input.SoftInputBehaviour
 import me.magnum.melonds.domain.model.rom.Rom
 import me.magnum.melonds.domain.model.ui.Orientation
 import me.magnum.melonds.domain.repositories.BackgroundRepository
@@ -68,6 +82,7 @@ import me.magnum.melonds.impl.layout.UILayoutProvider
 import me.magnum.melonds.ui.emulator.firmware.FirmwarePauseMenuOption
 import me.magnum.melonds.ui.emulator.model.EmulatorState
 import me.magnum.melonds.ui.emulator.model.EmulatorUiEvent
+import me.magnum.melonds.ui.emulator.model.LaunchArgs
 import me.magnum.melonds.ui.emulator.model.PauseMenu
 import me.magnum.melonds.ui.emulator.model.RAIntegrationEvent
 import me.magnum.melonds.ui.emulator.model.RuntimeInputLayoutConfiguration
@@ -81,6 +96,9 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -99,6 +117,7 @@ class EmulatorViewModel @Inject constructor(
     private val uiLayoutProvider: UILayoutProvider,
     private val emulatorManager: EmulatorManager,
     private val emulatorSession: EmulatorSession,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     private val sessionCoroutineScope = EmulatorSessionCoroutineScope()
@@ -109,16 +128,19 @@ class EmulatorViewModel @Inject constructor(
 
     private val _layout = MutableStateFlow<LayoutConfiguration?>(null)
 
-    val frameRenderEvent = emulatorManager.frameRenderedEvent
-
     private val _runtimeLayout = MutableStateFlow<RuntimeInputLayoutConfiguration?>(null)
     val runtimeLayout = _runtimeLayout.asStateFlow()
+
+    val controllerConfiguration = settingsRepository.observeControllerConfiguration()
 
     private val _runtimeRendererConfiguration = MutableStateFlow<RuntimeRendererConfiguration?>(null)
     val runtimeRendererConfiguration = _runtimeRendererConfiguration.asStateFlow()
 
-    private val _background = MutableStateFlow(RuntimeBackground.None)
-    val background = _background.asStateFlow()
+    private val _mainScreenBackground = MutableStateFlow(RuntimeBackground.None)
+    val mainScreenBackground = _mainScreenBackground.asStateFlow()
+
+    private val _secondaryScreenBackground = MutableStateFlow(RuntimeBackground.None)
+    val secondaryScreenBackground = _secondaryScreenBackground.asStateFlow()
 
     private val _achievementTriggeredEvent = MutableSharedFlow<RAAchievement>(extraBufferCapacity = 5, onBufferOverflow = BufferOverflow.SUSPEND)
     val achievementTriggeredEvent = _achievementTriggeredEvent.asSharedFlow()
@@ -135,30 +157,128 @@ class EmulatorViewModel @Inject constructor(
     private val _uiEvent = EventSharedFlow<EmulatorUiEvent>()
     val uiEvent = _uiEvent.asSharedFlow()
 
+    private val _externalDisplayKeepAspectRatioEnabled = MutableStateFlow(settingsRepository.isExternalDisplayKeepAspectRationEnabled())
+    val externalDisplayKeepAspectRatioEnabled = _externalDisplayKeepAspectRatioEnabled.asStateFlow()
+
+    private val _dualScreenPreset = MutableStateFlow(settingsRepository.getDualScreenPreset())
+    val dualScreenPreset = _dualScreenPreset.asStateFlow()
+
+    private val _dualScreenIntegerScaleEnabled = MutableStateFlow(settingsRepository.isDualScreenIntegerScaleEnabled())
+    val dualScreenIntegerScaleEnabled = _dualScreenIntegerScaleEnabled.asStateFlow()
+
+    private val _dualScreenInternalFillHeightEnabled = MutableStateFlow(settingsRepository.isDualScreenInternalFillHeightEnabled())
+    val dualScreenInternalFillHeightEnabled = _dualScreenInternalFillHeightEnabled.asStateFlow()
+
+    private val _dualScreenInternalFillWidthEnabled = MutableStateFlow(settingsRepository.isDualScreenInternalFillWidthEnabled())
+    val dualScreenInternalFillWidthEnabled = _dualScreenInternalFillWidthEnabled.asStateFlow()
+
+    private val _dualScreenExternalFillHeightEnabled = MutableStateFlow(settingsRepository.isDualScreenExternalFillHeightEnabled())
+    val dualScreenExternalFillHeightEnabled = _dualScreenExternalFillHeightEnabled.asStateFlow()
+
+    private val _dualScreenExternalFillWidthEnabled = MutableStateFlow(settingsRepository.isDualScreenExternalFillWidthEnabled())
+    val dualScreenExternalFillWidthEnabled = _dualScreenExternalFillWidthEnabled.asStateFlow()
+
+    private val _dualScreenInternalVerticalAlignmentOverride = MutableStateFlow(settingsRepository.getDualScreenInternalVerticalAlignmentOverride())
+    val dualScreenInternalVerticalAlignmentOverride = _dualScreenInternalVerticalAlignmentOverride.asStateFlow()
+
+    private val _dualScreenExternalVerticalAlignmentOverride = MutableStateFlow(settingsRepository.getDualScreenExternalVerticalAlignmentOverride())
+    val dualScreenExternalVerticalAlignmentOverride = _dualScreenExternalVerticalAlignmentOverride.asStateFlow()
+
+    private var currentRom: Rom? = null
+
     init {
         viewModelScope.launch {
             _layout.filterNotNull().collect {
                 uiLayoutProvider.setCurrentLayoutConfiguration(it)
             }
         }
+
+        viewModelScope.launch {
+            settingsRepository.observeExternalDisplayKeepAspectRationEnabled().collectLatest {
+                _externalDisplayKeepAspectRatioEnabled.value = it
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.observeDualScreenPreset().collectLatest {
+                _dualScreenPreset.value = it
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.observeDualScreenIntegerScaleEnabled().collectLatest {
+                _dualScreenIntegerScaleEnabled.value = it
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.observeDualScreenInternalFillHeightEnabled().collectLatest {
+                _dualScreenInternalFillHeightEnabled.value = it
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.observeDualScreenInternalFillWidthEnabled().collectLatest {
+                _dualScreenInternalFillWidthEnabled.value = it
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.observeDualScreenExternalFillHeightEnabled().collectLatest {
+                _dualScreenExternalFillHeightEnabled.value = it
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.observeDualScreenExternalFillWidthEnabled().collectLatest {
+                _dualScreenExternalFillWidthEnabled.value = it
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.observeDualScreenInternalVerticalAlignmentOverride().collectLatest {
+                _dualScreenInternalVerticalAlignmentOverride.value = it
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.observeDualScreenExternalVerticalAlignmentOverride().collectLatest {
+                _dualScreenExternalVerticalAlignmentOverride.value = it
+            }
+        }
+
+        val launchArgs = LaunchArgs.fromSavedStateHandle(savedStateHandle)
+        if (launchArgs != null) {
+            launchEmulator(launchArgs)
+        } else {
+            _uiEvent.tryEmit(EmulatorUiEvent.CloseEmulator)
+        }
     }
 
-    fun loadRom(rom: Rom, glContext: Long) {
+    fun relaunchWithNewArgs(args: LaunchArgs) {
+        if (_emulatorState.value.isRunning()) {
+            stopEmulator()
+        }
+        launchEmulator(args)
+    }
+
+    private fun launchEmulator(args: LaunchArgs) {
+        when (args) {
+            is LaunchArgs.RomObject -> loadRom(args.rom)
+            is LaunchArgs.RomUri -> loadRom(args.uri)
+            is LaunchArgs.RomPath -> loadRom(args.path)
+            is LaunchArgs.Firmware -> loadFirmware(args.consoleType)
+        }
+    }
+
+    private fun loadRom(rom: Rom) {
         viewModelScope.launch {
             resetEmulatorState(EmulatorState.LoadingRom)
             sessionCoroutineScope.launch {
-                launchRom(rom, glContext)
+                launchRom(rom)
             }
         }
     }
 
-    fun loadRom(romUri: Uri, glContext: Long) {
+    private fun loadRom(romUri: Uri) {
         viewModelScope.launch {
             resetEmulatorState(EmulatorState.LoadingRom)
             sessionCoroutineScope.launch {
                 val rom = getRomAtUri(romUri).awaitSingleOrNull()
                 if (rom != null) {
-                    launchRom(rom, glContext)
+                    launchRom(rom)
                 } else {
                     _emulatorState.value = EmulatorState.RomNotFoundError(romUri.toString())
                 }
@@ -166,13 +286,13 @@ class EmulatorViewModel @Inject constructor(
         }
     }
 
-    fun loadRom(romPath: String, glContext: Long) {
+    private fun loadRom(romPath: String) {
         viewModelScope.launch {
             resetEmulatorState(EmulatorState.LoadingRom)
             sessionCoroutineScope.launch {
                 val rom = getRomAtPath(romPath).awaitSingleOrNull()
                 if (rom != null) {
-                    launchRom(rom, glContext)
+                    launchRom(rom)
                 } else {
                     _emulatorState.value = EmulatorState.RomNotFoundError(romPath)
                 }
@@ -180,9 +300,11 @@ class EmulatorViewModel @Inject constructor(
         }
     }
 
-    private suspend fun launchRom(rom: Rom, glContext: Long) = coroutineScope {
+    private suspend fun launchRom(rom: Rom) = coroutineScope {
+        currentRom = rom
         startEmulatorSession(EmulatorSession.SessionType.RomSession(rom))
-        startObservingBackground()
+        startObservingMainScreenBackground()
+        startObservingSecondaryScreenBackground()
         startObservingRuntimeInputLayoutConfiguration()
         startObservingRendererConfiguration()
         startObservingAchievementEvents()
@@ -190,7 +312,7 @@ class EmulatorViewModel @Inject constructor(
         startRetroAchievementsSession(rom)
 
         val cheats = getRomInfo(rom)?.let { getRomEnabledCheats(it) } ?: emptyList()
-        val result = emulatorManager.loadRom(rom, cheats, glContext)
+        val result = emulatorManager.loadRom(rom, cheats)
         when (result) {
             is RomLaunchResult.LaunchFailedRomNotFound,
             is RomLaunchResult.LaunchFailedSramProblem,
@@ -203,21 +325,23 @@ class EmulatorViewModel @Inject constructor(
                 }
                 _emulatorState.value = EmulatorState.RunningRom(rom)
                 startTrackingFps()
+                startTrackingPlayTime(rom)
             }
         }
     }
 
-    fun loadFirmware(consoleType: ConsoleType, glContext: Long) {
+    private fun loadFirmware(consoleType: ConsoleType) {
         viewModelScope.launch {
             resetEmulatorState(EmulatorState.LoadingFirmware)
             startEmulatorSession(EmulatorSession.SessionType.FirmwareSession(consoleType))
             sessionCoroutineScope.launch {
-                startObservingBackground()
+                startObservingMainScreenBackground()
+                startObservingSecondaryScreenBackground()
                 startObservingRuntimeInputLayoutConfiguration()
                 startObservingRendererConfiguration()
                 startObservingLayoutForFirmware()
 
-                val result = emulatorManager.loadFirmware(consoleType, glContext)
+                val result = emulatorManager.loadFirmware(consoleType)
                 when (result) {
                     is FirmwareLaunchResult.LaunchFailed -> {
                         _emulatorState.value = EmulatorState.FirmwareLoadError(result.reason)
@@ -241,6 +365,55 @@ class EmulatorViewModel @Inject constructor(
 
     fun setScreenFolds(folds: List<ScreenFold>) {
         uiLayoutProvider.updateFolds(folds)
+    }
+
+    fun setConnectedDisplays(displays: LayoutDisplayPair) {
+        uiLayoutProvider.updateDisplays(displays)
+    }
+
+    fun setExternalDisplayKeepAspectRatioEnabled(enabled: Boolean) {
+        _externalDisplayKeepAspectRatioEnabled.value = enabled
+        settingsRepository.setExternalDisplayKeepAspectRatioEnabled(enabled)
+    }
+
+    fun setDualScreenPreset(preset: DualScreenPreset) {
+        _dualScreenPreset.value = preset
+        settingsRepository.setDualScreenPreset(preset)
+    }
+
+    fun setDualScreenIntegerScaleEnabled(enabled: Boolean) {
+        _dualScreenIntegerScaleEnabled.value = enabled
+        settingsRepository.setDualScreenIntegerScaleEnabled(enabled)
+    }
+
+    fun setDualScreenInternalFillHeightEnabled(enabled: Boolean) {
+        _dualScreenInternalFillHeightEnabled.value = enabled
+        settingsRepository.setDualScreenInternalFillHeightEnabled(enabled)
+    }
+
+    fun setDualScreenInternalFillWidthEnabled(enabled: Boolean) {
+        _dualScreenInternalFillWidthEnabled.value = enabled
+        settingsRepository.setDualScreenInternalFillWidthEnabled(enabled)
+    }
+
+    fun setDualScreenExternalFillHeightEnabled(enabled: Boolean) {
+        _dualScreenExternalFillHeightEnabled.value = enabled
+        settingsRepository.setDualScreenExternalFillHeightEnabled(enabled)
+    }
+
+    fun setDualScreenExternalFillWidthEnabled(enabled: Boolean) {
+        _dualScreenExternalFillWidthEnabled.value = enabled
+        settingsRepository.setDualScreenExternalFillWidthEnabled(enabled)
+    }
+
+    fun setDualScreenInternalVerticalAlignmentOverride(alignment: ScreenAlignment?) {
+        _dualScreenInternalVerticalAlignmentOverride.value = alignment
+        settingsRepository.setDualScreenInternalVerticalAlignmentOverride(alignment)
+    }
+
+    fun setDualScreenExternalVerticalAlignmentOverride(alignment: ScreenAlignment?) {
+        _dualScreenExternalVerticalAlignmentOverride.value = alignment
+        settingsRepository.setDualScreenExternalVerticalAlignmentOverride(alignment)
     }
 
     fun onSettingsChanged() {
@@ -316,6 +489,18 @@ class EmulatorViewModel @Inject constructor(
         screenshotFrameBufferProvider.clearBuffer()
     }
 
+    private fun startTrackingPlayTime(rom: Rom) {
+        sessionCoroutineScope.launch {
+            var lastTime = System.currentTimeMillis()
+            while (isActive) {
+                delay(1000)
+                val now = System.currentTimeMillis()
+                romsRepository.addRomPlayTime(rom, (now - lastTime).milliseconds)
+                lastTime = now
+            }
+        }
+    }
+
     fun onPauseMenuOptionSelected(option: PauseMenuOption) {
         when (option) {
             is RomPauseMenuOption -> {
@@ -347,6 +532,7 @@ class EmulatorViewModel @Inject constructor(
                         }
                     }
                     RomPauseMenuOption.VIEW_ACHIEVEMENTS -> _uiEvent.tryEmit(EmulatorUiEvent.ShowAchievementList)
+                    RomPauseMenuOption.PRESETS -> _uiEvent.tryEmit(EmulatorUiEvent.ShowDualScreenPresets)
                     RomPauseMenuOption.RESET -> resetEmulator()
                     RomPauseMenuOption.EXIT -> {
                         emulatorManager.stopEmulator()
@@ -494,33 +680,224 @@ class EmulatorViewModel @Inject constructor(
 
     private fun startObservingRuntimeInputLayoutConfiguration() {
         sessionCoroutineScope.launch {
-            combine(
+            val dualScreenPresetConfiguration = combine(
+                _dualScreenPreset,
+                _dualScreenIntegerScaleEnabled,
+                _externalDisplayKeepAspectRatioEnabled,
+                _dualScreenInternalFillHeightEnabled,
+                _dualScreenInternalFillWidthEnabled,
+                _dualScreenExternalFillHeightEnabled,
+                _dualScreenExternalFillWidthEnabled,
+                _dualScreenInternalVerticalAlignmentOverride,
+                _dualScreenExternalVerticalAlignmentOverride,
+            ) { values: Array<Any?> ->
+                @Suppress("UNCHECKED_CAST")
+                DualScreenPresetConfiguration(
+                    preset = values[0] as DualScreenPreset,
+                    integerScale = values[1] as Boolean,
+                    keepAspectRatio = values[2] as Boolean,
+                    internalFillHeight = values[3] as Boolean,
+                    internalFillWidth = values[4] as Boolean,
+                    externalFillHeight = values[5] as Boolean,
+                    externalFillWidth = values[6] as Boolean,
+                    internalAlignmentOverride = values[7] as ScreenAlignment?,
+                    externalAlignmentOverride = values[8] as ScreenAlignment?,
+                )
+            }
+
+            val layoutConfiguration = combine(
                 _layout,
                 uiLayoutProvider.currentLayout,
-                settingsRepository.showSoftInput(),
+                settingsRepository.getSoftInputBehaviour(),
                 settingsRepository.isTouchHapticFeedbackEnabled(),
                 settingsRepository.getSoftInputOpacity(),
-            ) { layoutConfiguration, variant, showSoftInput, isHapticFeedbackEnabled, inputOpacity ->
-                val layout = variant?.second
-                if (layoutConfiguration == null || layout == null) {
+            ) { globalLayoutConfiguration, variant, softInputBehaviour, isHapticFeedbackEnabled, inputOpacity ->
+                RuntimeLayoutConfiguration(
+                    layoutConfiguration = globalLayoutConfiguration,
+                    layoutVariant = variant,
+                    softInputBehaviour = softInputBehaviour,
+                    isHapticFeedbackEnabled = isHapticFeedbackEnabled,
+                    inputOpacity = inputOpacity,
+                )
+            }
+
+            combine(layoutConfiguration, dualScreenPresetConfiguration) { config, dualScreenConfig ->
+                val currentLayoutConfiguration = config.layoutConfiguration
+                val currentLayoutVariant = config.layoutVariant
+                val currentVariant = currentLayoutVariant?.first
+                val currentLayout = currentLayoutVariant?.second
+                if (currentLayoutConfiguration == null || currentLayout == null || currentVariant == null) {
                     null
                 } else {
-                    val opacity = if (layoutConfiguration.useCustomOpacity) {
-                        layoutConfiguration.opacity
+                    val opacity = if (currentLayoutConfiguration.useCustomOpacity) {
+                        currentLayoutConfiguration.opacity
                     } else {
-                        inputOpacity
+                        config.inputOpacity
                     }
 
+                    val adjustedLayout = applyDualScreenPresetLayoutOverrides(currentLayout, currentVariant, dualScreenConfig)
                     RuntimeInputLayoutConfiguration(
-                        showSoftInput = showSoftInput,
+                        softInputBehaviour = config.softInputBehaviour,
                         softInputOpacity = opacity,
-                        isHapticFeedbackEnabled = isHapticFeedbackEnabled,
-                        layoutOrientation = layoutConfiguration.orientation,
-                        layout = layout,
+                        isHapticFeedbackEnabled = config.isHapticFeedbackEnabled,
+                        layoutOrientation = currentLayoutConfiguration.orientation,
+                        layout = adjustedLayout,
                     )
                 }
             }.collect(_runtimeLayout)
         }
+    }
+
+    private data class RuntimeLayoutConfiguration(
+        val layoutConfiguration: LayoutConfiguration?,
+        val layoutVariant: Pair<UILayoutVariant, UILayout>?,
+        val softInputBehaviour: SoftInputBehaviour,
+        val isHapticFeedbackEnabled: Boolean,
+        val inputOpacity: Int,
+    )
+
+    private data class DualScreenPresetConfiguration(
+        val preset: DualScreenPreset,
+        val integerScale: Boolean,
+        val keepAspectRatio: Boolean,
+        val internalFillHeight: Boolean,
+        val internalFillWidth: Boolean,
+        val externalFillHeight: Boolean,
+        val externalFillWidth: Boolean,
+        val internalAlignmentOverride: ScreenAlignment?,
+        val externalAlignmentOverride: ScreenAlignment?,
+    )
+
+    private fun applyDualScreenPresetLayoutOverrides(layout: UILayout, variant: UILayoutVariant, config: DualScreenPresetConfiguration): UILayout {
+        if (config.preset == DualScreenPreset.OFF || variant.displays.secondaryScreenDisplay == null) {
+            return layout
+        }
+
+        val canFill = config.integerScale || config.keepAspectRatio
+        val internalAlignment = config.internalAlignmentOverride ?: config.preset.defaultInternalAlignment()
+        val externalAlignment = config.externalAlignmentOverride ?: config.preset.defaultExternalAlignment()
+
+        val adjustedInternalLayout = applyScreenScaleToLayout(
+            screenLayout = layout.mainScreenLayout,
+            availableWidth = variant.uiSize.x,
+            availableHeight = variant.uiSize.y,
+            integerScale = config.integerScale,
+            keepAspectRatio = config.keepAspectRatio,
+            fillHeight = config.internalFillHeight && canFill,
+            fillWidth = config.internalFillWidth && canFill,
+            alignment = internalAlignment,
+        )
+
+        val secondaryDisplay = variant.displays.secondaryScreenDisplay
+        val adjustedSecondaryLayout = applyScreenScaleToLayout(
+            screenLayout = layout.secondaryScreenLayout,
+            availableWidth = secondaryDisplay.width,
+            availableHeight = secondaryDisplay.height,
+            integerScale = config.integerScale,
+            keepAspectRatio = config.keepAspectRatio,
+            fillHeight = config.externalFillHeight && canFill,
+            fillWidth = config.externalFillWidth && canFill,
+            alignment = externalAlignment,
+        )
+
+        return layout.copy(
+            mainScreenLayout = adjustedInternalLayout,
+            secondaryScreenLayout = adjustedSecondaryLayout,
+        )
+    }
+
+    private fun applyScreenScaleToLayout(
+        screenLayout: ScreenLayout,
+        availableWidth: Int,
+        availableHeight: Int,
+        integerScale: Boolean,
+        keepAspectRatio: Boolean,
+        fillHeight: Boolean,
+        fillWidth: Boolean,
+        alignment: ScreenAlignment,
+    ): ScreenLayout {
+        val currentComponents = screenLayout.components ?: return screenLayout
+        val screenComponents = currentComponents.filter { it.isScreen() }
+        if (screenComponents.size != 1) {
+            return screenLayout
+        }
+        if (availableWidth <= 0 || availableHeight <= 0) {
+            return screenLayout
+        }
+
+        val screenComponent = screenComponents.single()
+        val scaledRect = computeScaledScreenRect(
+            availableWidth = availableWidth,
+            availableHeight = availableHeight,
+            integerScale = integerScale,
+            keepAspectRatio = keepAspectRatio,
+            fillHeight = fillHeight,
+            fillWidth = fillWidth,
+            alignment = alignment,
+        )
+
+        val updatedComponents = currentComponents.map {
+            if (it == screenComponent) {
+                it.copy(rect = scaledRect)
+            } else {
+                it
+            }
+        }
+        return screenLayout.copy(components = updatedComponents)
+    }
+
+    private fun computeScaledScreenRect(
+        availableWidth: Int,
+        availableHeight: Int,
+        integerScale: Boolean,
+        keepAspectRatio: Boolean,
+        fillHeight: Boolean,
+        fillWidth: Boolean,
+        alignment: ScreenAlignment,
+    ): Rect {
+        val (baseWidth, baseHeight) = when {
+            integerScale -> computeIntegerScaleDimensions(availableWidth, availableHeight)
+            keepAspectRatio -> computeAspectRatioDimensions(availableWidth, availableHeight)
+            else -> availableWidth to availableHeight
+        }
+
+        val scaledWidth = if (fillWidth) availableWidth else baseWidth
+        val scaledHeight = if (fillHeight) availableHeight else baseHeight
+
+        val left = ((availableWidth - scaledWidth) / 2f).roundToInt().coerceAtLeast(0)
+        val top = when (alignment) {
+            ScreenAlignment.TOP -> 0
+            ScreenAlignment.CENTER -> ((availableHeight - scaledHeight) / 2f).roundToInt().coerceAtLeast(0)
+            ScreenAlignment.BOTTOM -> (availableHeight - scaledHeight).coerceAtLeast(0)
+        }
+
+        return Rect(left, top, scaledWidth.coerceAtLeast(1), scaledHeight.coerceAtLeast(1))
+    }
+
+    private fun computeIntegerScaleDimensions(availableWidth: Int, availableHeight: Int): Pair<Int, Int> {
+        val widthScale = availableWidth / SCREEN_WIDTH
+        val heightScale = availableHeight / SCREEN_HEIGHT
+        val maxIntegerScale = min(widthScale, heightScale)
+        val scale = if (maxIntegerScale <= 0) {
+            min(
+                availableWidth.toFloat() / SCREEN_WIDTH,
+                availableHeight.toFloat() / SCREEN_HEIGHT,
+            )
+        } else {
+            maxIntegerScale.toFloat()
+        }
+        val width = (SCREEN_WIDTH * scale).roundToInt().coerceAtLeast(1).coerceAtMost(availableWidth)
+        val height = (SCREEN_HEIGHT * scale).roundToInt().coerceAtLeast(1).coerceAtMost(availableHeight)
+        return width to height
+    }
+
+    private fun computeAspectRatioDimensions(availableWidth: Int, availableHeight: Int): Pair<Int, Int> {
+        val widthRatio = availableWidth.toFloat() / SCREEN_WIDTH
+        val heightRatio = availableHeight.toFloat() / SCREEN_HEIGHT
+        val scale = min(widthRatio, heightRatio)
+        val width = (SCREEN_WIDTH * scale).roundToInt().coerceAtLeast(1).coerceAtMost(availableWidth)
+        val height = (SCREEN_HEIGHT * scale).roundToInt().coerceAtLeast(1).coerceAtMost(availableHeight)
+        return width to height
     }
 
     private fun resetEmulatorState(newState: EmulatorState) {
@@ -529,8 +906,10 @@ class EmulatorViewModel @Inject constructor(
         raSessionJob = null
         _currentFps.value = null
         _emulatorState.value = newState
-        _background.value = RuntimeBackground.None
+        _mainScreenBackground.value = RuntimeBackground.None
+        _secondaryScreenBackground.value = RuntimeBackground.None
         _layout.value = null
+        currentRom = null
     }
 
     private fun startObservingAchievementEvents() {
@@ -545,16 +924,29 @@ class EmulatorViewModel @Inject constructor(
         }
     }
 
-    private fun startObservingBackground() {
+    private fun startObservingMainScreenBackground() {
         sessionCoroutineScope.launch {
             combine(uiLayoutProvider.currentLayout, ensureEmulatorIsRunning()) { variant, _ ->
                 val layout = variant?.second
                 if (layout == null) {
                     RuntimeBackground.None
                 } else {
-                    loadBackground(layout.backgroundId, layout.backgroundMode)
+                    loadBackground(layout.mainScreenLayout.backgroundId, layout.mainScreenLayout.backgroundMode)
                 }
-            }.collect(_background)
+            }.collect(_mainScreenBackground)
+        }
+    }
+
+    private fun startObservingSecondaryScreenBackground() {
+        sessionCoroutineScope.launch {
+            combine(uiLayoutProvider.currentLayout, ensureEmulatorIsRunning()) { variant, _ ->
+                val layout = variant?.second
+                if (layout == null) {
+                    RuntimeBackground.None
+                } else {
+                    loadBackground(layout.secondaryScreenLayout.backgroundId, layout.secondaryScreenLayout.backgroundMode)
+                }
+            }.collect(_secondaryScreenBackground)
         }
     }
 
@@ -580,7 +972,7 @@ class EmulatorViewModel @Inject constructor(
     private fun startObservingRendererConfiguration() {
         sessionCoroutineScope.launch {
             settingsRepository.observeRenderConfiguration().collectLatest {
-                _runtimeRendererConfiguration.value = RuntimeRendererConfiguration(it.videoFiltering, it.resolutionScaling)
+                _runtimeRendererConfiguration.value = RuntimeRendererConfiguration(it.videoFiltering, it.resolutionScaling, it.customShader)
             }
         }
     }
@@ -644,6 +1036,14 @@ class EmulatorViewModel @Inject constructor(
         return settingsRepository.getFpsCounterPosition()
     }
 
+    fun isEdgeBackGestureDisabledForTopScreen(): Boolean {
+        return settingsRepository.isEdgeBackGestureDisabledForTopScreen()
+    }
+
+    fun isEdgeBackGestureDisabledForBottomScreen(): Boolean {
+        return settingsRepository.isEdgeBackGestureDisabledForBottomScreen()
+    }
+
     private suspend fun getRomEnabledCheats(romInfo: RomInfo): List<Cheat> {
         if (!settingsRepository.areCheatsEnabled() || !emulatorSession.areCheatsEnabled()) {
             return emptyList()
@@ -659,15 +1059,26 @@ class EmulatorViewModel @Inject constructor(
 
         return retroAchievementsRepository.getGameUserAchievements(rom.retroAchievementsHash, emulatorSession.isRetroAchievementsHardcoreModeEnabled).fold(
             onSuccess = { achievements ->
-                if (achievements.isEmpty()) {
-                    GameAchievementData.withDisabledRetroAchievementsIntegration(GameAchievementData.IntegrationStatus.DISABLED_NO_ACHIEVEMENTS)
+                val gameSummary = retroAchievementsRepository.getGameSummary(rom.retroAchievementsHash)
+
+                if (achievements != null) {
+                    if (achievements.isEmpty()) {
+                        GameAchievementData.withLimitedRetroAchievementsIntegration(
+                            richPresencePatch = gameSummary?.richPresencePatch,
+                            icon = gameSummary?.icon,
+                        )
+                    } else {
+                        val lockedAchievements = achievements.filter { !it.isUnlocked }.map { RASimpleAchievement(it.achievement.id, it.achievement.memoryAddress) }
+                        GameAchievementData.withFullRetroAchievementsIntegration(
+                            lockedAchievements = lockedAchievements,
+                            totalAchievementCount = achievements.size,
+                            richPresencePatch = gameSummary?.richPresencePatch,
+                            icon = gameSummary?.icon,
+                        )
+                    }
                 } else {
-                    val lockedAchievements = achievements.filter { !it.isUnlocked }.map { RASimpleAchievement(it.achievement.id, it.achievement.memoryAddress) }
-                    val gameSummary = retroAchievementsRepository.getGameSummary(rom.retroAchievementsHash)
-                    GameAchievementData.withRetroAchievementsIntegration(
-                        lockedAchievements = lockedAchievements,
-                        totalAchievementCount = achievements.size,
-                        richPresencePatch = gameSummary?.richPresencePatch,
+                    GameAchievementData.withDisabledRetroAchievementsIntegration(
+                        status = GameAchievementData.IntegrationStatus.DISABLED_GAME_NOT_FOUND,
                         icon = gameSummary?.icon,
                     )
                 }
@@ -696,7 +1107,7 @@ class EmulatorViewModel @Inject constructor(
         sessionCoroutineScope.launch {
             val achievementData = getRomAchievementData(rom)
             emulatorSession.updateRetroAchievementsIntegrationStatus(achievementData.retroAchievementsIntegrationStatus)
-            if (achievementData.retroAchievementsIntegrationStatus != GameAchievementData.IntegrationStatus.ENABLED) {
+            if (!achievementData.isRetroAchievementsIntegrationEnabled) {
                 if (achievementData.retroAchievementsIntegrationStatus == GameAchievementData.IntegrationStatus.DISABLED_LOAD_ERROR) {
                     _raIntegrationEvent.tryEmit(RAIntegrationEvent.Failed(achievementData.icon))
                 }
@@ -712,14 +1123,18 @@ class EmulatorViewModel @Inject constructor(
                 if (startResult.isFailure) {
                     _raIntegrationEvent.tryEmit(RAIntegrationEvent.Failed(achievementData.icon))
                 } else {
-                    emulatorManager.setupAchievements(achievementData)
-                    _raIntegrationEvent.tryEmit(
-                        RAIntegrationEvent.Loaded(
-                            icon = achievementData.icon,
-                            unlockedAchievements = achievementData.unlockedAchievementCount,
-                            totalAchievements = achievementData.totalAchievementCount,
+                    if (achievementData.hasAchievements) {
+                        emulatorManager.setupAchievements(achievementData)
+                        _raIntegrationEvent.tryEmit(
+                            RAIntegrationEvent.Loaded(
+                                icon = achievementData.icon,
+                                unlockedAchievements = achievementData.unlockedAchievementCount,
+                                totalAchievements = achievementData.totalAchievementCount,
+                            )
                         )
-                    )
+                    } else {
+                        _raIntegrationEvent.tryEmit(RAIntegrationEvent.LoadedNoAchievements(achievementData.icon))
+                    }
 
                     while (isActive) {
                         // TODO: Should we pause the session if the app goes to background? If so, how?

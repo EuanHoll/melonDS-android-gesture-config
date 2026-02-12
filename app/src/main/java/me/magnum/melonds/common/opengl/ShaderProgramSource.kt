@@ -1,6 +1,23 @@
 package me.magnum.melonds.common.opengl
 
-class ShaderProgramSource private constructor(val textureFiltering: TextureFiltering, val vertexShaderSource: String, val fragmentShaderSource: String) {
+class ShaderProgramSource private constructor(
+    val textureFiltering: TextureFiltering,
+    val vertexShaderSource: String,
+    val fragmentShaderSource: String,
+    val bindings: Bindings = Bindings(),
+) {
+    data class Bindings(
+        val attribUv: String = "vUV",
+        val attribPos: String = "vPos",
+        val attribAlpha: String = "vAlpha",
+        val uniformTex: String = "tex",
+        val uniformPrevTex: String = "prevTex",
+        val uniformPrevWeight: String = "responseWeight",
+        val uniformTexSize: String = "texSize",
+        val uniformViewportSize: String = "viewportSize",
+        val uniformScreenUvBounds: String = "screenUvBounds",
+    )
+
     enum class TextureFiltering {
         NEAREST,
         LINEAR
@@ -9,25 +26,45 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
     companion object {
         private const val DEFAULT_VERT_SHADER = "attribute vec2 vUV;\n" +
                 "attribute vec2 vPos;\n" +
+                "attribute float vAlpha;\n" +
                 "varying vec2 uv;\n" +
+                "varying float alpha;\n" +
                 "void main()\n" +
                 "{\n" +
                 "    gl_Position = vec4(vPos, 0.0, 1.0);\n" +
                 "    uv = vUV;\n" +
+                "    alpha = vAlpha;\n" +
                 "}"
 
         private const val DEFAULT_FRAG_SHADER = "precision mediump float;\n" +
                 "uniform sampler2D tex;\n" +
                 "varying vec2 uv;\n" +
+                "varying float alpha;\n" +
                 "void main()\n" +
                 "{\n" +
                 "    vec4 color = texture2D(tex, uv);\n" +
-                "    gl_FragColor = vec4(color.bgr, 1);\n" +
+                "    gl_FragColor = vec4(color.bgr, alpha);\n" +
                 "}"
+
+        fun from(
+            textureFiltering: TextureFiltering,
+            vertexShaderSource: String,
+            fragmentShaderSource: String,
+            bindings: Bindings = Bindings(),
+        ): ShaderProgramSource {
+            return ShaderProgramSource(textureFiltering, vertexShaderSource, fragmentShaderSource, bindings)
+        }
 
         val BackgroundShader = ShaderProgramSource(
             TextureFiltering.LINEAR,
-            DEFAULT_VERT_SHADER,
+            "attribute vec2 vUV;\n" +
+                    "attribute vec2 vPos;\n" +
+                    "varying vec2 uv;\n" +
+                    "void main()\n" +
+                    "{\n" +
+                    "    gl_Position = vec4(vPos, 0.0, 1.0);\n" +
+                    "    uv = vUV;\n" +
+                    "}",
             "precision mediump float;\n" +
                     "uniform sampler2D tex;\n" +
                     "varying vec2 uv;\n" +
@@ -56,12 +93,15 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
             TextureFiltering.NEAREST,
                 "attribute vec2 vPos;\n" +
                     "attribute vec2 vUV;\n" +
+                    "attribute float vAlpha;\n" +
                     "varying vec2 uv;\n" +
+                    "varying float alpha;\n" +
                     "varying vec2 omega;\n" +
                     "" +
                     "void main() {\n" +
                     "    gl_Position = vec4(vPos, 0.0, 1.0);\n" +
                     "    uv = vUV;\n" +
+                    "    alpha = vAlpha;\n" +
                     "    omega = 3.141592654 * 2.0 * vec2(256, 384);\n" +
                     "}",
             "#ifdef GL_FRAGMENT_PRECISION_HIGH\n" +
@@ -71,6 +111,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "#endif\n" +
                     "uniform sampler2D tex;\n" +
                     "varying vec2 uv;\n" +
+                    "varying float alpha;\n" +
                     "varying vec2 omega;\n" +
                     "" +
                     "/* configuration (higher values mean brighter image but reduced effect depth) */\n" +
@@ -86,7 +127,173 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "    vec3 xfactors = (brighten_lcd + sin(angle.x + offsets)) / (brighten_lcd + 1.0);\n" +
                     "" +
                     "    gl_FragColor.rgb = yfactor * xfactors * texture2D(tex, uv).bgr;\n" +
+                    "    gl_FragColor.a = alpha;\n" +
                     "}"
+        )
+
+        val LcdGridDsLiteShader = ShaderProgramSource(
+            TextureFiltering.NEAREST,
+            DEFAULT_VERT_SHADER,
+            "#ifdef GL_FRAGMENT_PRECISION_HIGH\n" +
+                "precision highp float;\n" +
+                "#else\n" +
+                "precision mediump float;\n" +
+                "#endif\n" +
+                "uniform sampler2D tex;\n" +
+                "uniform sampler2D prevTex;\n" +
+                "uniform vec2 texSize;\n" +
+                "uniform vec2 viewportSize;\n" +
+                "uniform vec4 screenUvBounds;\n" +
+                "uniform float responseWeight;\n" +
+                "varying vec2 uv;\n" +
+                "varying float alpha;\n" +
+                "const float brighten_scanlines = 16.0;\n" +
+                "const float brighten_lcd = 4.0;\n" +
+                "const vec3 offsets = 3.141592654 * vec3(0.5, 0.5 - 0.6666667, 0.5 - 1.3333333);\n" +
+                "const float gain = 1.0;\n" +
+                "const float gamma = 2.2;\n" +
+                "const float blacklevel = 0.0;\n" +
+                "const float ambient = 0.0;\n" +
+                "const float outgamma = 2.2;\n" +
+                "const float maskContrast = 0.8;\n" +
+                "const float detailBlend = 0.3;\n" +
+                "const vec3 postBias = vec3(0.0);\n" +
+                "const vec2 lowerScreenPhase = vec2(0.15, 0.10);\n" +
+                "const vec3 channelGain = vec3(1.07, 0.97, 1.05);\n" +
+                "const float saturationBoost = 1.12;\n" +
+                "const vec3 rSubpixel = vec3(1.0, 0.0, 0.0);\n" +
+                "const vec3 gSubpixel = vec3(0.0, 1.0, 0.0);\n" +
+                "const vec3 bSubpixel = vec3(0.0, 0.0, 1.0);\n" +
+                "const float useBgr = 1.0;\n" +
+                "const float targetGamma = 2.2;\n" +
+                "const float displayGamma = 2.2;\n" +
+                "const float dslLuminance = 0.955;\n" +
+                "const mat3 dslMatrix = mat3(\n" +
+                "    0.965, 0.11, -0.065,\n" +
+                "    0.02, 0.925, 0.055,\n" +
+                "    0.01, -0.02, 1.03\n" +
+                ");\n" +
+                "float intsmear_func_x(float z) {\n" +
+                "    float z2 = z * z;\n" +
+                "    float zn = z;\n" +
+                "    float ret = 0.0;\n" +
+                "    ret += zn * 1.0;\n" +
+                "    zn *= z2;\n" +
+                "    ret += zn * -0.6666667;\n" +
+                "    zn *= z2;\n" +
+                "    ret += zn * -0.2;\n" +
+                "    zn *= z2;\n" +
+                "    ret += zn * 0.5714286;\n" +
+                "    zn *= z2;\n" +
+                "    ret += zn * -0.1111111;\n" +
+                "    zn *= z2;\n" +
+                "    ret += zn * -0.1818182;\n" +
+                "    zn *= z2;\n" +
+                "    ret += zn * 0.0769231;\n" +
+                "    return ret;\n" +
+                "}\n" +
+                "float intsmear_func_y(float z) {\n" +
+                "    float z2 = z * z;\n" +
+                "    float zn = z;\n" +
+                "    float ret = 0.0;\n" +
+                "    ret += zn * 1.0;\n" +
+                "    zn *= z2;\n" +
+                "    ret += zn * 0.0;\n" +
+                "    zn *= z2;\n" +
+                "    ret += zn * -0.8;\n" +
+                "    zn *= z2;\n" +
+                "    ret += zn * 0.2857143;\n" +
+                "    zn *= z2;\n" +
+                "    ret += zn * 0.4444444;\n" +
+                "    zn *= z2;\n" +
+                "    ret += zn * -0.3636364;\n" +
+                "    zn *= z2;\n" +
+                "    ret += zn * 0.0769231;\n" +
+                "    return ret;\n" +
+                "}\n" +
+                "float intsmear_x(float x, float dx, float d) {\n" +
+                "    float zl = clamp((x - dx * 0.5) / d, -1.0, 1.0);\n" +
+                "    float zh = clamp((x + dx * 0.5) / d, -1.0, 1.0);\n" +
+                "    return d * (intsmear_func_x(zh) - intsmear_func_x(zl)) / dx;\n" +
+                "}\n" +
+                "float intsmear_y(float x, float dx, float d) {\n" +
+                "    float zl = clamp((x - dx * 0.5) / d, -1.0, 1.0);\n" +
+                "    float zh = clamp((x + dx * 0.5) / d, -1.0, 1.0);\n" +
+                "    return d * (intsmear_func_y(zh) - intsmear_func_y(zl)) / dx;\n" +
+                "}\n" +
+                "vec3 fetchBlended(ivec2 baseCoord, ivec2 offset, vec2 texelSize) {\n" +
+                "    vec2 coord = (vec2(baseCoord + offset) + vec2(0.5)) * texelSize;\n" +
+                "    vec3 curr = texture2D(tex, coord).bgr;\n" +
+                "    vec3 prev = texture2D(prevTex, coord).bgr;\n" +
+                "    vec3 blended = mix(curr, prev, responseWeight);\n" +
+                "    return pow(gain * blended + vec3(blacklevel), vec3(gamma)) + vec3(ambient);\n" +
+                "}\n" +
+                "void main() {\n" +
+                "    vec2 safeTexSize = max(texSize, vec2(1.0));\n" +
+                "    vec2 texelSize = 1.0 / safeTexSize;\n" +
+                "    vec2 uvMin = screenUvBounds.xy;\n" +
+                "    vec2 uvMax = screenUvBounds.zw;\n" +
+                "    vec2 uvRange = max(uvMax - uvMin, vec2(1e-6));\n" +
+                "    float screenTexWidth = max(safeTexSize.x * uvRange.x, 1.0);\n" +
+                "    float screenTexHeight = max(safeTexSize.y * uvRange.y, 1.0);\n" +
+                "    float texelWidthScreen = 1.0 / screenTexWidth;\n" +
+                "    float texelHeightScreen = 1.0 / screenTexHeight;\n" +
+                "    vec2 viewport = max(viewportSize, vec2(1.0));\n" +
+                "    float localX = clamp((uv.x - uvMin.x) / uvRange.x, 0.0, 1.0);\n" +
+                "    float localY = clamp((uv.y - uvMin.y) / uvRange.y, 0.0, 1.0);\n" +
+                "    vec2 screenPixelCoord = vec2(localX * screenTexWidth, localY * screenTexHeight);\n" +
+                "    vec2 pixelCoord = uv / texelSize - vec2(0.4999);\n" +
+                "    ivec2 tli = ivec2(floor(pixelCoord));\n" +
+                "    float subpix = (uv.x / texelSize.x - 0.4999 - float(tli.x)) * 3.0;\n" +
+                "    float rsubpix = (screenTexWidth / viewport.x) * 3.0;\n" +
+                "    vec3 lcol = vec3(\n" +
+                "        intsmear_x(subpix + 1.0, rsubpix, 1.5),\n" +
+                "        intsmear_x(subpix, rsubpix, 1.5),\n" +
+                "        intsmear_x(subpix - 1.0, rsubpix, 1.5)\n" +
+                "    );\n" +
+                "    vec3 rcol = vec3(\n" +
+                "        intsmear_x(subpix - 2.0, rsubpix, 1.5),\n" +
+                "        intsmear_x(subpix - 3.0, rsubpix, 1.5),\n" +
+                "        intsmear_x(subpix - 4.0, rsubpix, 1.5)\n" +
+                "    );\n" +
+                "    if (useBgr > 0.5) {\n" +
+                "        lcol = lcol.bgr;\n" +
+                "        rcol = rcol.bgr;\n" +
+                "    }\n" +
+                "    float subpixY = uv.y / texelSize.y - 0.4999 - float(tli.y);\n" +
+                "    float rsubpixY = screenTexHeight / viewport.y;\n" +
+                "    float tcol = intsmear_y(subpixY, rsubpixY, 0.63);\n" +
+                "    float bcol = intsmear_y(subpixY - 1.0, rsubpixY, 0.63);\n" +
+                "    vec3 topLeftColor = fetchBlended(tli, ivec2(0, 0), texelSize) * lcol * vec3(tcol);\n" +
+                "    vec3 bottomRightColor = fetchBlended(tli, ivec2(1, 1), texelSize) * rcol * vec3(bcol);\n" +
+                "    vec3 bottomLeftColor = fetchBlended(tli, ivec2(0, 1), texelSize) * lcol * vec3(bcol);\n" +
+                "    vec3 topRightColor = fetchBlended(tli, ivec2(1, 0), texelSize) * rcol * vec3(tcol);\n" +
+                "    vec3 averageColor = topLeftColor + bottomRightColor + bottomLeftColor + topRightColor;\n" +
+                "    vec2 angle = screenPixelCoord * 6.28318530718;\n" +
+                "    float lowerScreen = step(0.5, 0.5 * (uvMin.y + uvMax.y));\n" +
+                "    angle += lowerScreen * lowerScreenPhase;\n" +
+                "    float yfactor = (brighten_scanlines + sin(angle.y)) / (brighten_scanlines + 1.0);\n" +
+                "    vec3 xfactors = (brighten_lcd + sin(angle.x + offsets)) / (brighten_lcd + 1.0);\n" +
+                "    vec3 rawAverage = averageColor;\n" +
+                "    vec3 mask = yfactor * xfactors;\n" +
+                "    vec3 softenedMask = mix(vec3(1.0), mask, maskContrast);\n" +
+                "    vec3 maskedColor = rawAverage * softenedMask;\n" +
+                "    averageColor = mix(maskedColor, rawAverage, detailBlend);\n" +
+                "    vec3 cred = pow(rSubpixel, vec3(outgamma));\n" +
+                "    vec3 cgreen = pow(gSubpixel, vec3(outgamma));\n" +
+                "    vec3 cblue = pow(bSubpixel, vec3(outgamma));\n" +
+                "    averageColor = mat3(cred, cgreen, cblue) * averageColor;\n" +
+                "    vec3 baseColor = pow(averageColor, vec3(1.0 / outgamma));\n" +
+                "    vec3 dslLinear = pow(baseColor, vec3(targetGamma));\n" +
+                "    dslLinear = clamp(dslLinear * dslLuminance, 0.0, 1.0);\n" +
+                "    vec3 corrected = dslMatrix * dslLinear;\n" +
+                "    corrected *= channelGain;\n" +
+                "    float gray = dot(corrected, vec3(0.299, 0.587, 0.114));\n" +
+                "    corrected = mix(vec3(gray), corrected, saturationBoost);\n" +
+                "    vec3 finalColor = pow(corrected, vec3(1.0 / displayGamma));\n" +
+                "    finalColor = clamp(finalColor + postBias, 0.0, 1.0);\n" +
+                "    gl_FragColor = vec4(finalColor, alpha);\n" +
+                "}"
         )
 
         // Author: Themaister
@@ -95,7 +302,9 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
             TextureFiltering.NEAREST,
                 "attribute vec2 vPos;\n" +
                     "attribute vec2 vUV;\n" +
+                    "attribute float vAlpha;\n" +
                     "varying vec2 uv;\n" +
+                    "varying float alpha;\n" +
                     "varying vec2 omega;\n" +
                     "" +
                     "vec2 inputSize = vec2(256, 384);\n" + // What is this?
@@ -106,6 +315,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "    gl_Position = vec4(vPos, 0.0, 1.0);\n" +
                     "    uv = vUV;\n" +
                     "    vec2 textureSize = vec2(256, 384);\n" +
+                    "    alpha = vAlpha;\n" +
                     "    omega = vec2(3.1415 * outputSize.x * textureSize.x / inputSize.x, 2.0 * 3.1415 * textureSize.y);\n" +
                     "}",
             "#ifdef GL_FRAGMENT_PRECISION_HIGH\n" +
@@ -115,6 +325,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "#endif\n" +
                     "" +
                     "uniform sampler2D tex;\n" +
+                    "varying float alpha;\n" +
                     "varying vec2 uv;\n" +
                     "varying vec2 omega;\n" +
                     "" +
@@ -123,7 +334,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "" +
                     "void main ()\n" +
                     "{\n" +
-                    "    vec4 color = texture2D(tex, uv).bgra;\n" +
+                    "    vec4 color = vec4(texture2D(tex, uv).bgr, alpha);\n" +
                     "" +
                     "    vec4 scanline = color * (base_brightness + dot(sine_comp * sin(uv * omega), vec2(1.0)));\n" +
                     "    gl_FragColor = clamp(scanline, 0.0, 1.0);\n" +
@@ -151,13 +362,16 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
             TextureFiltering.NEAREST,
                 "attribute vec2 vPos;\n" +
                     "attribute vec2 vUV;\n" +
+                    "attribute float vAlpha;\n" +
                     "varying vec2 uv[3];\n" +
+                    "varying float alpha;\n" +
                     "" +
                     "void main() {\n" +
                     "    vec2 ps = 1.0 / vec2(256, 384);\n" +
                     "    uv[0] = vUV;\n" +
                     "    uv[1] = vec2(0.0, -ps.y);\n" +
                     "    uv[2] = vec2(-ps.x, 0.0);\n" +
+                    "    alpha = vAlpha;\n" +
                     "" +
                     "    gl_Position = vec4(vPos, 0.0, 1.0);\n" +
                     "}",
@@ -168,6 +382,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "#endif\n" +
                     "uniform sampler2D tex;\n" +
                     "varying vec2 uv[3];\n" +
+                    "varying float alpha;\n" +
                     "" +
                     "const vec3 dtt = vec3(65536.0, 255.0, 1.0);\n" +
                     "" +
@@ -207,6 +422,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "    {\n" +
                     "        gl_FragColor.rgb = mix(E, F, 0.5);\n" +
                     "    }\n" +
+                    "    gl_fragColor.a = alpha;\n" +
                     "}"
         )
 
@@ -214,7 +430,9 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
             TextureFiltering.NEAREST,
                 "attribute vec2 vPos;\n" +
                     "attribute vec2 vUV;\n" +
+                    "attribute float vAlpha;\n" +
                     "varying vec4 uv[5];\n" +
+                    "varying float alpha;\n" +
                     "" +
                     "void main() {\n" +
                     "    vec2 dg1 = 0.5 / vec2(256, 384);\n" +
@@ -231,6 +449,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "    uv[3].zw = vUV + dy;\n" +
                     "    uv[4].xy = vUV + dg2;\n" +
                     "    uv[4].zw = vUV - dx;\n" +
+                    "    alpha = vAlpha;\n" +
                     "" +
                     "    gl_Position = vec4(vPos, 0.0, 1.0);\n" +
                     "}",
@@ -241,6 +460,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "#endif\n" +
                     "uniform sampler2D tex;\n" +
                     "varying vec4 uv[5];\n" +
+                    "varying float alpha;\n" +
                     "" +
                     "    const float mx = 0.325;      // start smoothing wt.\n" +
                     "    const float k = -0.250;      // wt. decrease factor\n" +
@@ -283,6 +503,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "    w4 = clamp(lc2 * dot(abs(c11 - c01), dt) + mx, min_w, max_w);\n" +
                     "" +
                     "    gl_FragColor.bgr = w1 * c10 + w2 * c21 + w3 * c12 + w4 * c01 + (1.0 - w1 - w2 - w3 - w4) * c11;\n" +
+                    "    gl_FragColor.a = alpha;\n" +
                     "}"
         )
 
@@ -307,7 +528,9 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
             TextureFiltering.NEAREST,
                 "attribute vec2 vPos;\n" +
                     "attribute vec2 vUV;\n" +
+                    "attribute float vAlpha;\n" +
                     "varying vec4 uv[7];\n" +
+                    "varying float alpha;\n" +
                     "" +
                     "void main()\n" +
                     "{\n" +
@@ -332,6 +555,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "    uv[2].zw = vUV + ddx;\n" +
                     "    uv[3].zw = vUV + ddy;\n" +
                     "    uv[4].zw = vUV - ddx;\n" +
+                    "    alpha = vAlpha;\n" +
                     "}",
             "#ifdef GL_FRAGMENT_PRECISION_HIGH\n" +
                     "precision highp float;\n" +
@@ -340,6 +564,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "#endif\n" +
                     "uniform sampler2D tex;\n" +
                     "varying vec4 uv[7];\n" +
+                    "varying float alpha;\n" +
                     "" +
                     "const float mx = 1.00;      // start smoothing wt.\n" +
                     "const float k = -1.10;      // wt. decrease factor\n" +
@@ -390,6 +615,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "    w4 = clamp(w4+mx,min_w,max_w);\n" +
                     "" +
                     "    gl_FragColor.rgb = (w1*(i1+i3)+w2*(i2+i4)+w3*(s1+s3)+w4*(s2+s4)+c)/(2.0*(w1+w2+w3+w4)+1.0);\n" +
+                    "    gl_FragColor.a = alpha;\n" +
                     "}"
         )
 
@@ -404,6 +630,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "precision mediump float;\n" +
                     "#endif\n" +
                     "uniform sampler2D tex;\n" +
+                    "varying float alpha;\n" +
                     "varying vec2 uv;\n" +
                     "" +
                     "vec4 getTexel(vec2 p) {\n" +
@@ -420,7 +647,7 @@ class ShaderProgramSource private constructor(val textureFiltering: TextureFilte
                     "}\n" +
                     "" +
                     "void main() {\n" +
-                    "    gl_FragColor = getTexel(uv).bgra;\n" +
+                    "    gl_FragColor = vec4(getTexel(uv).bgr, alpha);\n" +
                     "}"
         )
     }

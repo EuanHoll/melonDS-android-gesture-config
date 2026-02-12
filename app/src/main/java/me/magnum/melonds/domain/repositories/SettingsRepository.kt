@@ -3,8 +3,10 @@ package me.magnum.melonds.domain.repositories
 import android.net.Uri
 import io.reactivex.Observable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import me.magnum.melonds.domain.model.*
 import me.magnum.melonds.domain.model.camera.DSiCameraSourceType
+import me.magnum.melonds.domain.model.input.SoftInputBehaviour
 import me.magnum.melonds.domain.model.rom.Rom
 import me.magnum.melonds.ui.Theme
 import java.util.*
@@ -35,6 +37,26 @@ interface SettingsRepository {
     fun getVideoFiltering(): Flow<VideoFiltering>
     fun isThreadedRenderingEnabled(): Flow<Boolean>
     fun getFpsCounterPosition(): FpsCounterPosition
+
+    fun isExternalDisplayKeepAspectRationEnabled(): Boolean
+    fun observeExternalDisplayKeepAspectRationEnabled(): Flow<Boolean>
+
+    fun getDualScreenPreset(): DualScreenPreset
+    fun observeDualScreenPreset(): Flow<DualScreenPreset>
+    fun isDualScreenIntegerScaleEnabled(): Boolean
+    fun observeDualScreenIntegerScaleEnabled(): Flow<Boolean>
+    fun isDualScreenInternalFillHeightEnabled(): Boolean
+    fun observeDualScreenInternalFillHeightEnabled(): Flow<Boolean>
+    fun isDualScreenInternalFillWidthEnabled(): Boolean
+    fun observeDualScreenInternalFillWidthEnabled(): Flow<Boolean>
+    fun isDualScreenExternalFillHeightEnabled(): Boolean
+    fun observeDualScreenExternalFillHeightEnabled(): Flow<Boolean>
+    fun isDualScreenExternalFillWidthEnabled(): Boolean
+    fun observeDualScreenExternalFillWidthEnabled(): Flow<Boolean>
+    fun getDualScreenInternalVerticalAlignmentOverride(): ScreenAlignment?
+    fun observeDualScreenInternalVerticalAlignmentOverride(): Flow<ScreenAlignment?>
+    fun getDualScreenExternalVerticalAlignmentOverride(): ScreenAlignment?
+    fun observeDualScreenExternalVerticalAlignmentOverride(): Flow<ScreenAlignment?>
     fun getDSiCameraSource(): DSiCameraSourceType
     fun getDSiCameraStaticImage(): Uri?
 
@@ -51,11 +73,15 @@ interface SettingsRepository {
     fun getSaveStateDirectory(rom: Rom): Uri?
 
     fun getControllerConfiguration(): ControllerConfiguration
+    fun observeControllerConfiguration(): StateFlow<ControllerConfiguration>
     fun getSelectedLayoutId(): UUID
-    fun showSoftInput(): Flow<Boolean>
+    fun getSoftInputBehaviour(): Flow<SoftInputBehaviour>
     fun isTouchHapticFeedbackEnabled(): Flow<Boolean>
     fun getTouchHapticFeedbackStrength(): Int
+    fun getGbaRumbleIntensity(): Int
     fun getSoftInputOpacity(): Flow<Int>
+    fun isEdgeBackGestureDisabledForTopScreen(): Boolean
+    fun isEdgeBackGestureDisabledForBottomScreen(): Boolean
 
     fun isRetroAchievementsRichPresenceEnabled(): Boolean
     fun isRetroAchievementsHardcoreEnabled(): Boolean
@@ -64,7 +90,7 @@ interface SettingsRepository {
 
     fun observeTheme(): Observable<Theme>
     fun observeRomIconFiltering(): Flow<RomIconFiltering>
-    fun observeRomSearchDirectories(): Observable<Array<Uri>>
+    fun observeRomSearchDirectories(): Flow<Array<Uri>>
     fun observeSelectedLayoutId(): Observable<UUID>
     fun observeDSiCameraSource(): Flow<DSiCameraSourceType>
     fun observeDSiCameraStaticImage(): Flow<Uri?>
@@ -76,6 +102,16 @@ interface SettingsRepository {
     fun setRomSortingMode(sortingMode: SortingMode)
     fun setRomSortingOrder(sortingOrder: SortingOrder)
     fun setSelectedLayoutId(layoutId: UUID)
+
+    fun setExternalDisplayKeepAspectRatioEnabled(enabled: Boolean)
+    fun setDualScreenPreset(preset: DualScreenPreset)
+    fun setDualScreenIntegerScaleEnabled(enabled: Boolean)
+    fun setDualScreenInternalFillHeightEnabled(enabled: Boolean)
+    fun setDualScreenInternalFillWidthEnabled(enabled: Boolean)
+    fun setDualScreenExternalFillHeightEnabled(enabled: Boolean)
+    fun setDualScreenExternalFillWidthEnabled(enabled: Boolean)
+    fun setDualScreenInternalVerticalAlignmentOverride(alignment: ScreenAlignment?)
+    fun setDualScreenExternalVerticalAlignmentOverride(alignment: ScreenAlignment?)
 
     fun observeRenderConfiguration(): Flow<RendererConfiguration>
 }

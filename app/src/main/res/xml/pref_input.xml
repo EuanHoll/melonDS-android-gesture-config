@@ -10,21 +10,24 @@
             app:iconSpaceReserved="false" />
 
     <Preference
-            android:key="input_layouts"
-            android:title="@string/layouts"
-            android:summary="@string/layouts_summary"
-            app:iconSpaceReserved="false" />
+        android:key="input_layouts"
+        android:title="@string/layouts"
+        android:summary="@string/layouts_summary"
+        app:iconSpaceReserved="false" />
 
-    <SwitchPreference
-            android:key="input_show_soft"
-            android:title="@string/show_soft_input"
-            app:iconSpaceReserved="false"
-            android:defaultValue="true" />
+    <me.magnum.melonds.ui.settings.preferences.SoftwareInputBehaviourPreference
+        android:key="soft_input_behaviour"
+        android:title="@string/soft_input_behaviour"
+        android:summary="%s"
+        android:entries="@array/soft_input_behaviour_options"
+        android:entryValues="@array/soft_input_behaviour"
+        android:defaultValue="hide_system_buttons_when_controller_connected"
+        app:fragment="me.magnum.melonds.ui.settings.fragments.SoftInputBehaviourPreferencesFragment"
+        app:iconSpaceReserved="false" />
 
     <SwitchPreference
             android:key="input_touch_haptic_feedback_enabled"
             android:title="@string/vibrate_on_touch"
-            android:dependency="input_show_soft"
             app:iconSpaceReserved="false"
             android:defaultValue="true" />
 
@@ -41,10 +44,32 @@
             android:max="100" />
 
     <SeekBarPreference
+            android:key="gba_rumble_intensity"
+            android:title="@string/gba_rumble_intensity"
+            app:iconSpaceReserved="false"
+            app:updatesContinuously="true"
+            android:defaultValue="100"
+            app:min="1"
+            android:max="100" />
+
+    <SeekBarPreference
             android:key="input_opacity"
             android:title="@string/soft_input_opacity"
-            android:dependency="input_show_soft"
             app:iconSpaceReserved="false"
             android:defaultValue="50"
             android:max="100" />
+
+    <SwitchPreference
+            android:key="input_disable_edge_back_gesture_top"
+            android:title="@string/disable_edge_back_gesture_top"
+            android:summary="@string/disable_edge_back_gesture_top_summary"
+            app:iconSpaceReserved="false"
+            android:defaultValue="false" />
+
+    <SwitchPreference
+            android:key="input_disable_edge_back_gesture_bottom"
+            android:title="@string/disable_edge_back_gesture_bottom"
+            android:summary="@string/disable_edge_back_gesture_bottom_summary"
+            app:iconSpaceReserved="false"
+            android:defaultValue="false" />
 </PreferenceScreen>
